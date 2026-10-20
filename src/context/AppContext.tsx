@@ -10,6 +10,7 @@ import React, {
 
 import {
   supabase,
+  isSupabaseConfigured,
   checkSupabaseHealth,
   recordTripToSupabase,
   fetchTripsFromSupabase,
@@ -108,6 +109,7 @@ export interface AppContextType {
   login: (email: string, password: string) => Promise<LoginResult>;
   logout: () => void;
   supabaseConnected: boolean;
+  isSupabaseConfigured: boolean;
   // Dual-mode Theme
   theme: Theme;
   toggleTheme: () => void;
@@ -372,77 +374,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     // 2. Health check to Supabase
-    checkSupabaseHealth().then((res) => {
-      if (isMounted) {
-        setSupabaseConnected(res.ok);
-      }
-    });
-
-    // 3. Supabase Auth Session restore
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (isMounted && data?.session?.user) {
-        setIsAuthenticated(true);
-        const meta = data.session.user.user_metadata || {};
-        const email = data.session.user.email || '';
-
-        // Try getting database profile if available
-        let dbProfile: any = null;
-        try {
-          const dbRes = await getDriverProfileFromSupabase(email);
-          if (dbRes.success && dbRes.data) {
-            dbProfile = dbRes.data;
-          }
-        } catch {}
-
-        setCurrentUser((prev) => {
-          if (prev && prev.email.toLowerCase() === email.toLowerCase()) return prev;
-          return {
-            id: data.session.user.id,
-            driverName: dbProfile?.driver_name || meta.driver_name || meta.full_name || 'Driver',
-            email: email,
-            licenseId: dbProfile?.license_id || meta.license_id || 'DL-VERIFIED',
-            vehicleNo: dbProfile?.vehicle_no || meta.vehicle_no || 'KA-01-ACTIVE',
-            phone: dbProfile?.phone || meta.phone || '+91 98765 43210',
-            vehicleModel: dbProfile?.vehicle_model || 'Honda City 2022',
-            vehicleType: 'Sedan',
-            fuelType: 'Petrol',
-            policyNumber: dbProfile?.policy_number || 'DF-2024-001923',
-            policyStart: '01 April 2024',
-            policyEnd: '31 March 2025',
-            coverageType: 'Comprehensive Telematics',
-            ncbDiscount: '20%',
-            joinedDate: 'March 2024',
-            avgScore: 84,
-            totalTrips: 156,
-            totalDistance: 2847,
-            totalSaved: 3120,
-          };
-        });
-      }
-    });
-
-    // 4. Fetch recent trips from Supabase database
-    fetchTripsFromSupabase().then((res) => {
-      if (isMounted && res.success && res.data && res.data.length > 0) {
-        const mappedTrips: TripSummary[] = res.data.map((t: any) => ({
-          id: t.id,
-          date: new Date(t.created_at),
-          distance: Number(t.distance),
-          duration: Number(t.duration),
-          score: Number(t.score),
-          impact: Number(t.impact),
-        }));
-        setRecentTrips(mappedTrips);
-      }
-    });
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (isMounted) {
-        if (session?.user) {
-          setIsAuthenticated(true);
+    if (isSupabaseConfigured) {
+      checkSupabaseHealth().then((res) => {
+        if (isMounted) {
+          setSupabaseConnected(res.ok);
         }
-      }
-    });
+      });
+
+      // 3. Supabase Auth Session restore
+      supabase.auth.getSession().then(async ({ data }) => {
+        if (isMounted && data?.session?.user) {
+          setIsAuthenticated(true);
+          const meta = data.session.user.user_metadata || {};
+          const email = data.session.user.email || '';
+
+          // Try getting database profile if available
+          let dbProfile: any = null;
+          try {
+            const dbRes = await getDriverProfileFromSupabase(email);
+            if (dbRes.success && dbRes.data) {
+              dbProfile = dbRes.data;
+            }
+          } catch {}
+
+          setCurrentUser((prev) => {
+            if (prev && prev.email.toLowerCase() === email.toLowerCase()) return prev;
+            return {
+              id: data.session.user.id,
+              driverName: dbProfile?.driver_name || meta.driver_name || meta.full_name || 'Driver',
+              email: email,
+              licenseId: dbProfile?.license_id || meta.license_id || 'DL-VERIFIED',
+              vehicleNo: dbProfile?.vehicle_no || meta.vehicle_no || 'KA-01-ACTIVE',
+              phone: dbProfile?.phone || meta.phone || '+91 98765 43210',
+              vehicleModel: dbProfile?.vehicle_model || 'Honda City 2022',
+              vehicleType: 'Sedan',
+              fuelType: 'Petrol',
+              policyNumber: dbProfile?.policy_number || 'DF-2024-001923',
+              policyStart: '01 April 2024',
+              policyEnd: '31 March 2025',
+              coverageType: 'Comprehensive Telematics',
+              ncbDiscount: '20%',
+              joinedDate: 'March 2024',
+              avgScore: 84,
+              totalTrips: 156,
+              totalDistance: 2847,
+              totalSaved: 3120,
+            };
+          });
+        }
+      });
+
+      // 4. Fetch recent trips from Supabase database
+      fetchTripsFromSupabase().then((res) => {
+        if (isMounted && res.success && res.data && res.data.length > 0) {
+          const mappedTrips: TripSummary[] = res.data.map((t: any) => ({
+            id: t.id,
+            date: new Date(t.created_at),
+            distance: Number(t.distance),
+            duration: Number(t.duration),
+            score: Number(t.score),
+            impact: Number(t.impact),
+          }));
+          setRecentTrips(mappedTrips);
+        }
+      });
+    } else {
+      setSupabaseConnected(false);
+    }
+
+    let authListener: { subscription?: { unsubscribe: () => void } } | null = null;
+    if (isSupabaseConfigured) {
+      const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (isMounted) {
+          if (session?.user) {
+            setIsAuthenticated(true);
+          }
+        }
+      });
+      authListener = data;
+    }
 
     return () => {
       isMounted = false;
@@ -688,39 +698,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       // 1. Attempt Supabase Auth registration
-      try {
-        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-          email: normalizedEmail,
-          password: data.password,
-          options: {
-            data: {
-              driver_name: driverName,
-              full_name: driverName,
-              license_id: licenseId,
-              vehicle_no: vehicleNo,
+      if (isSupabaseConfigured) {
+        try {
+          const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+            email: normalizedEmail,
+            password: data.password,
+            options: {
+              data: {
+                driver_name: driverName,
+                full_name: driverName,
+                license_id: licenseId,
+                vehicle_no: vehicleNo,
+              },
             },
-          },
-        });
+          });
 
-        if (signUpData?.user?.id) {
-          newProfile.id = signUpData.user.id;
+          if (signUpData?.user?.id) {
+            newProfile.id = signUpData.user.id;
+          }
+
+          if (signUpError) {
+            console.warn('Supabase Auth signUp note:', signUpError.message);
+          }
+
+          // 2. Save into Supabase drivers table
+          await saveDriverProfileToSupabase({
+            userId: newProfile.id,
+            driverName,
+            email: normalizedEmail,
+            licenseId,
+            vehicleNo,
+            policyNumber: newProfile.policyNumber,
+          });
+        } catch (err) {
+          console.warn('Supabase database sync notice:', err);
         }
-
-        if (signUpError) {
-          console.warn('Supabase Auth signUp note:', signUpError.message);
-        }
-
-        // 2. Save into Supabase drivers table
-        await saveDriverProfileToSupabase({
-          userId: newProfile.id,
-          driverName,
-          email: normalizedEmail,
-          licenseId,
-          vehicleNo,
-          policyNumber: newProfile.policyNumber,
-        });
-      } catch (err) {
-        console.warn('Supabase database sync notice:', err);
       }
 
       // 3. Store in local persistent registry
@@ -799,49 +811,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       // 3. User exists! Attempt Supabase Auth login
-      try {
-        const { data: sbData, error: sbError } = await supabase.auth.signInWithPassword({
-          email: normalizedEmail,
-          password,
-        });
-
-        if (!sbError && sbData?.user) {
-          const meta = sbData.user.user_metadata || {};
-
-          const profile: UserProfile = {
-            id: sbData.user.id,
-            driverName: dbDriver?.driver_name || meta.driver_name || meta.full_name || 'Driver',
+      if (isSupabaseConfigured) {
+        try {
+          const { data: sbData, error: sbError } = await supabase.auth.signInWithPassword({
             email: normalizedEmail,
-            licenseId: dbDriver?.license_id || meta.license_id || 'DL-VERIFIED',
-            vehicleNo: dbDriver?.vehicle_no || meta.vehicle_no || 'KA-01-ACTIVE',
-            phone: dbDriver?.phone || meta.phone || '+91 98765 43210',
-            vehicleModel: dbDriver?.vehicle_model || 'Honda City 2022',
-            vehicleType: 'Sedan',
-            fuelType: 'Petrol',
-            policyNumber: dbDriver?.policy_number || 'DF-2024-001923',
-            policyStart: '01 April 2024',
-            policyEnd: '31 March 2025',
-            coverageType: 'Comprehensive Telematics',
-            ncbDiscount: '20%',
-            joinedDate: 'March 2024',
-            avgScore: 84,
-            totalTrips: 156,
-            totalDistance: 2847,
-            totalSaved: 3120,
-          };
+            password,
+          });
 
-          setCurrentUser(profile);
-          setIsAuthenticated(true);
-          setPendingView(null);
-          setCurrentView(target);
-          try {
-            localStorage.setItem('drivefair_active_user', JSON.stringify(profile));
-          } catch {}
-          showToast(`Welcome back, ${profile.driverName}!`, 'success');
-          return { ok: true };
+          if (!sbError && sbData?.user) {
+            const meta = sbData.user.user_metadata || {};
+
+            const profile: UserProfile = {
+              id: sbData.user.id,
+              driverName: dbDriver?.driver_name || meta.driver_name || meta.full_name || 'Driver',
+              email: normalizedEmail,
+              licenseId: dbDriver?.license_id || meta.license_id || 'DL-VERIFIED',
+              vehicleNo: dbDriver?.vehicle_no || meta.vehicle_no || 'KA-01-ACTIVE',
+              phone: dbDriver?.phone || meta.phone || '+91 98765 43210',
+              vehicleModel: dbDriver?.vehicle_model || 'Honda City 2022',
+              vehicleType: 'Sedan',
+              fuelType: 'Petrol',
+              policyNumber: dbDriver?.policy_number || 'DF-2024-001923',
+              policyStart: '01 April 2024',
+              policyEnd: '31 March 2025',
+              coverageType: 'Comprehensive Telematics',
+              ncbDiscount: '20%',
+              joinedDate: 'March 2024',
+              avgScore: 84,
+              totalTrips: 156,
+              totalDistance: 2847,
+              totalSaved: 3120,
+            };
+
+            setCurrentUser(profile);
+            setIsAuthenticated(true);
+            setPendingView(null);
+            setCurrentView(target);
+            try {
+              localStorage.setItem('drivefair_active_user', JSON.stringify(profile));
+            } catch {}
+            showToast(`Welcome back, ${profile.driverName}!`, 'success');
+            return { ok: true };
+          }
+        } catch (err) {
+          console.warn('Supabase auth attempt note:', err);
         }
-      } catch (err) {
-        console.warn('Supabase auth attempt note:', err);
       }
 
       // 4. Try local account credentials if Supabase auth was not used/registered
@@ -873,9 +887,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ─── Logout Flow ──────────────────────────────────────────────────────────
   const logout = useCallback(async () => {
-    try {
-      await supabase.auth.signOut();
-    } catch {}
+    if (isSupabaseConfigured) {
+      try {
+        await supabase.auth.signOut();
+      } catch {}
+    }
     try {
       localStorage.removeItem('drivefair_active_user');
     } catch {}
@@ -915,6 +931,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         login,
         logout,
         supabaseConnected,
+        isSupabaseConfigured,
         theme,
         toggleTheme,
         setTheme,

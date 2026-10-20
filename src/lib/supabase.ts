@@ -1,26 +1,48 @@
 import { createClient } from '@supabase/supabase-js';
 
-// Environment variables or validated credentials
-const SUPABASE_URL =
-  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://vbwbgcrihjakszgxxepn.supabase.co';
-const SUPABASE_ANON_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZid2JnY3JpaGpha3N6Z3h4ZXBuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIwNjg4NTYsImV4cCI6MjEwNzY0NDg1Nn0.LrstFxuakocp9suvE4v8MCJ4HCK70nOHCvUcAx6YW_o';
+// Retrieve credentials securely from environment variables only
+const envUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+const envKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+
+// Flag indicating whether valid, non-placeholder Supabase credentials are configured
+export const isSupabaseConfigured: boolean = Boolean(
+  envUrl &&
+  envKey &&
+  envUrl.startsWith('http') &&
+  !envUrl.includes('your-project-id') &&
+  !envUrl.includes('your_supabase_url') &&
+  !envKey.includes('your_supabase_anon_public_key') &&
+  !envKey.includes('your_anon_key')
+);
+
+// Safe endpoint for mock/fallback mode to prevent createClient initialization errors in offline/CI environments
+const SUPABASE_URL = isSupabaseConfigured && envUrl ? envUrl : 'https://placeholder.supabase.co';
+const SUPABASE_ANON_KEY = isSupabaseConfigured && envKey ? envKey : 'placeholder-anon-key';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
+    persistSession: isSupabaseConfigured,
+    autoRefreshToken: isSupabaseConfigured,
+    detectSessionInUrl: isSupabaseConfigured,
   },
 });
+
+// Inform developers in console if running in offline mode without env variables
+if (!isSupabaseConfigured && typeof window !== 'undefined') {
+  console.info(
+    '[DriveFair] Running with local mock storage. To enable live Supabase sync, set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local.'
+  );
+}
 
 /**
  * Health check to verify connection to Supabase
  */
 export async function checkSupabaseHealth(): Promise<{ ok: boolean; message: string }> {
+  if (!isSupabaseConfigured) {
+    return { ok: false, message: 'Supabase credentials not configured in environment variables' };
+  }
   try {
-    const { data, error } = await supabase.auth.getSession();
+    const { error } = await supabase.auth.getSession();
     if (error) {
       return { ok: false, message: error.message };
     }
@@ -42,6 +64,9 @@ export async function recordTripToSupabase(trip: {
   userId?: string;
   date?: Date;
 }) {
+  if (!isSupabaseConfigured) {
+    return { success: false, error: 'Supabase credentials not configured' };
+  }
   try {
     const { data, error } = await supabase
       .from('trips')
@@ -74,6 +99,9 @@ export async function fetchTripsFromSupabase(): Promise<{
   data?: any[];
   error?: string;
 }> {
+  if (!isSupabaseConfigured) {
+    return { success: false, data: [], error: 'Supabase credentials not configured' };
+  }
   try {
     const { data, error } = await supabase
       .from('trips')
@@ -95,6 +123,9 @@ export async function fetchTripsFromSupabase(): Promise<{
  * Sync consent preferences to Supabase
  */
 export async function syncConsentToSupabase(consentId: string, isActive: boolean) {
+  if (!isSupabaseConfigured) {
+    return { success: false, error: 'Supabase credentials not configured' };
+  }
   try {
     const { data, error } = await supabase
       .from('user_consents')
@@ -133,6 +164,9 @@ export interface DriverProfileData {
  * Save or update driver profile to Supabase database
  */
 export async function saveDriverProfileToSupabase(profile: DriverProfileData) {
+  if (!isSupabaseConfigured) {
+    return { success: false, error: 'Supabase credentials not configured' };
+  }
   try {
     const payload = {
       user_id: profile.userId || null,
@@ -165,6 +199,9 @@ export async function saveDriverProfileToSupabase(profile: DriverProfileData) {
  * Fetch driver profile from Supabase
  */
 export async function getDriverProfileFromSupabase(email: string) {
+  if (!isSupabaseConfigured) {
+    return { success: false, error: 'Supabase credentials not configured' };
+  }
   try {
     const { data, error } = await supabase
       .from('drivers')

@@ -1,7 +1,7 @@
 -- ==============================================================================
 -- DriveFair: Supabase Database Schema & Queries (Idempotent / Safe to re-run)
 -- Paste and run this script in your Supabase Project SQL Editor:
--- https://supabase.com/dashboard/project/vbwbgcrihjakszgxxepn/sql
+-- https://supabase.com/dashboard/project/<your-project-id>/sql
 -- ==============================================================================
 
 -- ------------------------------------------------------------------------------
